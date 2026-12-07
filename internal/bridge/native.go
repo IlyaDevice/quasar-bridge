@@ -113,6 +113,9 @@ type Native struct {
 	DecisionDelay    time.Duration
 	ProgressAfter    time.Duration
 	ProgressInterval time.Duration
+	// Speech, when set, voices answers of SpeechRoutes instead of UniProxy TTS.
+	Speech       Synthesizer
+	SpeechRoutes []string
 }
 
 func NewNative(ctx context.Context, up, down Sender, resolver Resolver) *Native {
@@ -821,6 +824,13 @@ func (n *Native) reply(p *nativeRequest, result Resolution) error {
 	n.captureDelivered(p, text, true, silentPlayback || len(answer.Response.Directives) > 0, true)
 	if silentPlayback {
 		return nil
+	}
+	if n.externalSpeechRoute(result.Route) && !p.inputWhisper && !strings.Contains(speech, "<speaker") {
+		err := n.speakExternal(p, speech)
+		if err == nil || errors.Is(err, errSpeechStarted) || p.ctx.Err() != nil {
+			return err
+		}
+		slog.Warn("external_tts_fallback", "request", requestTag(p.id), "error", err.Error())
 	}
 	return n.synthesize(p, speech)
 }

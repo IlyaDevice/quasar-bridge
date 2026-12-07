@@ -253,3 +253,32 @@ func TestMCPExampleAndUnknownConfiguration(t *testing.T) {
 		t.Fatal("unknown MCP option accepted")
 	}
 }
+
+func TestReadConfigExternalTTS(t *testing.T) {
+	cfg, err := readConfig(configFile(t, `{"llm_base_url":"http://ha.local:8125/v1","external_tts":{"enabled":true,"voice":"kseniya"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tts := cfg.ExternalTTS
+	if !tts.Enabled || tts.BaseURL != "http://ha.local:8125/v1" || tts.Model != "tts" || tts.Voice != "kseniya" || tts.TimeoutMS != 8000 || strings.Join(tts.Routes, ",") != "llm,home" {
+		t.Fatalf("external_tts defaults: %+v", tts)
+	}
+	cfg, err = readConfig(configFile(t, `{"external_tts":{"base_url":"https://tts.local/v1","routes":["llm"],"timeout_ms":3000,"enabled":true}}`))
+	if err != nil || cfg.ExternalTTS.BaseURL != "https://tts.local/v1" || strings.Join(cfg.ExternalTTS.Routes, ",") != "llm" || cfg.ExternalTTS.TimeoutMS != 3000 {
+		t.Fatalf("explicit external_tts: %+v %v", cfg.ExternalTTS, err)
+	}
+	if _, err := readConfig(configFile(t, `{"external_tts":{"enabled":false}}`)); err != nil {
+		t.Fatalf("disabled external_tts without URL: %v", err)
+	}
+	for _, body := range []string{
+		`{"external_tts":{"enabled":true}}`,
+		`{"external_tts":{"enabled":true,"base_url":"ftp://x/v1"}}`,
+		`{"external_tts":{"enabled":true,"base_url":"http://x/v1","routes":["yandex"]}}`,
+		`{"external_tts":{"enabled":true,"base_url":"http://x/v1","timeout_ms":100}}`,
+		`{"external_tts":{"enabled":true,"base_url":"http://x/v1","api_key":"secret"}}`,
+	} {
+		if _, err := readConfig(configFile(t, body)); err == nil {
+			t.Fatalf("accepted %s", body)
+		}
+	}
+}

@@ -370,10 +370,22 @@ func main() {
 			}()
 		}
 
+		var speech bridge.Synthesizer
+		if cfg.ExternalTTS.Enabled {
+			key := os.Getenv("QUASAR_TTS_API_KEY")
+			if key == "" {
+				key = os.Getenv("QUASAR_LLM_API_KEY")
+			}
+			speech = &bridge.SpeechClient{BaseURL: cfg.ExternalTTS.BaseURL, APIKey: key, Model: cfg.ExternalTTS.Model, Voice: cfg.ExternalTTS.Voice, Timeout: time.Duration(cfg.ExternalTTS.TimeoutMS) * time.Millisecond}
+			slog.Info("external_tts_enabled", "routes", cfg.ExternalTTS.Routes, "model", cfg.ExternalTTS.Model)
+		}
 		proxy.NewSession = func(ctx context.Context, up, down bridge.Sender) bridge.Session {
 			n := bridge.NewNative(ctx, up, down, engine)
 			n.GateText = false
 			n.ShouldListen = cfg.ListenAfterReply
+			if speech != nil {
+				n.Speech, n.SpeechRoutes = speech, cfg.ExternalTTS.Routes
+			}
 			if cfg.LocalProgress.Enabled {
 				n.ProgressAfter = time.Duration(cfg.LocalProgress.AfterMS) * time.Millisecond
 				n.ProgressInterval = time.Duration(cfg.LocalProgress.IntervalMS) * time.Millisecond

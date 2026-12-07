@@ -29,10 +29,23 @@ type diagnosticsConfig struct {
 	Port          int  `json:"port"`
 }
 
+// externalTTSConfig voices answers of the listed routes with an
+// OpenAI-compatible /audio/speech endpoint (Ogg Opus) instead of Yandex TTS.
+// Requests answered by Yandex keep Alice's voice.
+type externalTTSConfig struct {
+	Enabled   bool     `json:"enabled"`
+	BaseURL   string   `json:"base_url,omitempty"`
+	Model     string   `json:"model,omitempty"`
+	Voice     string   `json:"voice,omitempty"`
+	Routes    []string `json:"routes,omitempty"`
+	TimeoutMS int      `json:"timeout_ms,omitempty"`
+}
+
 type config struct {
 	AirPlay            airPlayConfig        `json:"airplay"`
 	Diagnostics        diagnosticsConfig    `json:"diagnostics"`
 	DialogueContext    dialogue.Config      `json:"dialogue_context"`
+	ExternalTTS        externalTTSConfig    `json:"external_tts"`
 	LocalProgress      progressConfig       `json:"local_progress"`
 	AssistantTools     assistant.Config     `json:"assistant_tools"`
 	ConversationLog    journal.Config       `json:"conversation_log"`
@@ -207,6 +220,9 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 			return cfg, errors.New("invalid QUASAR_HOME_MCP_URL")
 		}
 	}
+	if err := cfg.ExternalTTS.normalize(cfg.LLMBaseURL); err != nil {
+		return cfg, err
+	}
 	if cfg.LocalProgress.AfterMS < 100 || cfg.LocalProgress.AfterMS > 10000 || cfg.LocalProgress.IntervalMS < 1000 || cfg.LocalProgress.IntervalMS > 10000 {
 		return cfg, errors.New("invalid local_progress timing")
 	}
@@ -231,6 +247,36 @@ func parseConfig(raw []byte, modelOptional bool) (config, error) {
 	}
 	return cfg, nil
 }
+func (c *externalTTSConfig) normalize(llmBaseURL string) error {
+	if c.BaseURL == "" {
+		c.BaseURL = llmBaseURL
+	}
+	if c.Model == "" {
+		c.Model = "tts"
+	}
+	if len(c.Routes) == 0 {
+		c.Routes = []string{"llm", "home"}
+	}
+	if c.TimeoutMS == 0 {
+		c.TimeoutMS = 8000
+	}
+	if !c.Enabled {
+		return nil
+	}
+	if !validEndpoint(c.BaseURL, "http", "https") {
+		return errors.New("external_tts requires base_url or llm_base_url")
+	}
+	if c.TimeoutMS < 1000 || c.TimeoutMS > 60000 {
+		return errors.New("external_tts.timeout_ms must be in 1000..60000")
+	}
+	for _, route := range c.Routes {
+		if route == "" || route == "yandex" {
+			return errors.New("external_tts.routes must name local routes, not yandex")
+		}
+	}
+	return nil
+}
+
 func validEndpoint(raw string, schemes ...string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
